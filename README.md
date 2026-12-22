@@ -39,16 +39,21 @@ on the Arena and Replay screens.
 
 1. **Arena / live duel** — choose bot A, bot B and a seed; play, pause, step
    forward and back through all 60 orders with bids, winner, capacity left
-   and running score visible.
+   and running score visible. Each order card carries a **bid ladder**: one
+   scale from cost (excluded) to ceiling, both sealed bids marked, the
+   winner filled green — the leftmost valid marker always wins.
 2. **Replay** — open any finished duel from its seed and step through every
    order, with a plain-language explanation of why each order was won or
-   lost, plus the seed and duel-log hash.
+   lost (margin, profit per capacity unit, capacity left, and the exact
+   bid the loser needed to flip it — matching from Seat A, strictly under
+   from Seat B), plus the seed and duel-log hash in large type.
 3. **Leaderboard** — round-robin of the four built-in bots, each pair in
-   both seat orders, with wins/draws/losses, league points (3/1/0) and
-   average score.
+   both seat orders, with wins/draws/losses, league points (3/1/0),
+   average score, and a one-line verdict on who leads and by how much.
 4. **Version comparison** — bot version X and version Y (default Taktik v1
    vs v2) against the same three opponents on the same seeds, with the score
-   difference and the list of orders where the result changed.
+   difference, a plain verdict (ahead by how much, against how many
+   opponents, how many orders flipped) and the list of changed orders.
 5. **Developer** — the bot interface, a parameter-built custom bot that
    enters the Arena immediately, and JSON export/import of a full duel log
    (import re-hashes the log and refuses a tampered one).

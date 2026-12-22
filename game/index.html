@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="BotArena: deterministic sealed-bid duels between autonomous bots — live arena, replay from seed with why each order was won or lost, round-robin leaderboard, version comparison, and a developer page with JSON log export/import. Static files, no network.">
 <title>BotArena — replayable duel arena for autonomous bots</title>
 <link rel="stylesheet" href="src/arena.css">
 </head>
@@ -148,6 +149,9 @@
 <footer>BotArena · deterministic engine: same seed + same bots = identical log, every time ·
   Seat A wins ties · no network, no build step — static files only</footer>
 
+<noscript><p style="padding:16px">BotArena needs JavaScript: the duel engine, replay,
+leaderboard and version comparison all run locally in your browser from these
+static files. No network request is made either way.</p></noscript>
 <script type="module" src="src/arena-app.js"></script>
 </body>
 </html>

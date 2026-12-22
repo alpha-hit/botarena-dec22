@@ -5,7 +5,9 @@
 import {
   DUEL_RULES, runDuel, flattenDuelRounds, explainRoundOutcome,
 } from './sealed-bid-duel-engine.js';
-import { allBuiltinBots, leaderboardBots, findBotById } from './builtin-bots.js';
+import {
+  allBuiltinBots, leaderboardBots, findBotById, describeBuiltinBotStrategies,
+} from './builtin-bots.js';
 import { runRoundRobinLeaderboard, compareBotVersions } from './leaderboard-and-version-compare.js';
 import {
   BOT_INTERFACE_SOURCE, exportDuelLogAsJson, downloadDuelLogJson,
@@ -39,6 +41,50 @@ function totalsAfterStep(log, step) {
     if (r.winnerBotId) totals[r.winnerBotId] += r.profit;
   });
   return totals;
+}
+
+// Orders won by each bot after `step` revealed rounds (nobody counts for
+// neither), shown beside the totals so a replay reader can see whether a
+// lead came from volume or from a few fat orders.
+function ordersWonAfterStep(log, step) {
+  const won = { [log.botOneId]: 0, [log.botTwoId]: 0 };
+  flattenDuelRounds(log).slice(0, step).forEach((r) => {
+    if (r.winnerBotId) won[r.winnerBotId]++;
+  });
+  return won;
+}
+
+// The bid ladder: one horizontal scale from cost (left, excluded) to the
+// ceiling (right, included), with a marker for each sealed bid. The
+// winning marker is filled green, a losing valid bid is hollow, and a
+// pass or invalid bid is greyed at the edge it failed. Reading left to
+// right is reading cheapest to dearest, so the winner is always the
+// leftmost valid marker — the whole discipline in one glance.
+function bidLadderHtml(r) {
+  const span = Math.max(1, r.ceiling - r.cost);
+  const place = (bid) => {
+    if (bid === null) return null;
+    const pct = ((bid - r.cost) / span) * 100;
+    return Math.max(0, Math.min(100, pct)).toFixed(1);
+  };
+  const marker = (seat, bid, valid) => {
+    const left = place(bid);
+    if (left === null)
+      return '<span class="ladder-pass ladder-pass-' + seat.toLowerCase() + '">' +
+        seat + ' pass</span>';
+    const cls = r.winnerSeat === seat ? 'ladder-win' : valid ? 'ladder-lose' : 'ladder-invalid';
+    return '<span class="ladder-marker ladder-seat-' + seat.toLowerCase() + ' ' + cls +
+      '" style="left:' + left + '%" title="Seat ' +
+      seat + ' bid ' + bid + '">' + seat + ' ' + bid + '</span>';
+  };
+  const windowNote = r.ceiling <= r.cost
+    ? 'no valid window: ceiling ≤ cost'
+    : 'valid ' + (r.cost + 1) + '–' + r.ceiling + ' · leftmost valid marker wins';
+  return '<div class="bid-ladder" aria-label="Bid ladder from cost ' + r.cost +
+    ' to ceiling ' + r.ceiling + '">' +
+    '<div class="ladder-track">' + marker('A', r.bidA, r.validA) + marker('B', r.bidB, r.validB) + '</div>' +
+    '<div class="ladder-scale"><span>cost ' + r.cost + ' (excluded)</span><span>' + windowNote +
+    '</span><span>ceiling ' + r.ceiling + '</span></div></div>';
 }
 
 function roundTableHtml(log, step, clickable) {
@@ -77,6 +123,7 @@ function orderCardHtml(log, step) {
     '<div><div class="num">' + r.ceiling + '</div><div class="num-label">CEILING</div></div>' +
     '<div><div class="num">' + r.cost + '</div><div class="num-label">COST 3×' + r.size + '</div></div></div>' +
     '<div class="verdict">' + verdict + '</div>' +
+    bidLadderHtml(r) +
     '<div class="hint">valid bid: integer &gt; ' + r.cost + ' and ≤ ' + r.ceiling + ' · lowest wins · Seat A wins ties</div>';
 }
 
@@ -184,9 +231,12 @@ function replayRender() {
     : '<strong>Replay from seed ' + esc(log.seed) + ':</strong> step through all 60 orders (30, seats swapped, 30 again). ' +
       'Re-running this seed with these bots always yields hash ' + esc(log.hash) + '.';
   const totals = totalsAfterStep(log, step);
+  const won = ordersWonAfterStep(log, step);
   $('replay-totals').innerHTML = '<h3>Duel totals at this point</h3><p style="font-size:22px;margin:4px 0">' +
     esc(nameOf(log.botOneId)) + ' <strong>' + totals[log.botOneId] + '</strong> — <strong>' +
     totals[log.botTwoId] + '</strong> ' + esc(nameOf(log.botTwoId)) + '</p>' +
+    '<p class="hint">Orders won so far: ' + esc(nameOf(log.botOneId)) + ' ' + won[log.botOneId] +
+    ' · ' + esc(nameOf(log.botTwoId)) + ' ' + won[log.botTwoId] + ' of ' + step + ' revealed</p>' +
     '<p class="hint">Final: ' + log.totals[log.botOneId] + '–' + log.totals[log.botTwoId] + ' · ' +
     (log.winnerBotId ? esc(nameOf(log.winnerBotId)) + ' wins the duel' : 'draw') + '</p>';
   $('replay-log').innerHTML = roundTableHtml(log, step, true);
@@ -211,8 +261,9 @@ $('replay-log').addEventListener('click', (e) => {
 
 // ---------- 3 · Leaderboard ----------
 function leagueRender() {
-  const { rows, matches, baseSeed } = runRoundRobinLeaderboard(leaderboardBots, $('league-seed').value.trim() || '1');
-  $('league-note').textContent = 'base seed ' + baseSeed + ' · 12 duels · each duel = 30 orders × 2 playings, seats swapped';
+  const { rows, matches, baseSeed, verdict } = runRoundRobinLeaderboard(leaderboardBots, $('league-seed').value.trim() || '1');
+  $('league-note').textContent = verdict + ' Base seed ' + baseSeed +
+    ' · 12 duels · each duel = 30 orders × 2 playings, seats swapped';
   $('league-table').innerHTML =
     '<table><tr><th>#</th><th>Bot</th><th>Played</th><th>Wins</th><th>Draws</th><th>Losses</th><th>Points (3/1/0)</th><th>Average score</th></tr>' +
     rows.map((r, i) => '<tr class="' + (i === 0 ? 'league-1' : '') + '"><td>' + (i + 1) + '</td><td>' +
@@ -240,7 +291,8 @@ function compareRender() {
     '<div class="diff">Y − X<br>' + sign(result.totalDifference) + '</div>' +
     '<div class="card"><div class="hint">VERSION Y · ' + esc(versionY.name) + '</div><div class="total">' + result.totalY +
     '</div><div class="hint">' + (result.totalDifference > 0 ? 'Y is ahead on identical tasks' :
-      result.totalDifference < 0 ? 'X is ahead on identical tasks' : 'dead level on identical tasks') + '</div></div></div>';
+      result.totalDifference < 0 ? 'X is ahead on identical tasks' : 'dead level on identical tasks') + '</div></div></div>' +
+    '<div class="why card"><strong>Verdict:</strong> ' + esc(result.verdict) + '</div>';
   $('compare-table').innerHTML =
     '<table><tr><th>Opponent</th><th>Seed</th><th>X score</th><th>Y score</th><th>Difference Y−X</th><th>Opp. vs X</th><th>Opp. vs Y</th><th>Changed orders</th></tr>' +
     result.perOpponent.map((r) => '<tr><td>' + esc(r.opponentName) + '</td><td>' + esc(r.seed) + '</td><td>' +
@@ -260,7 +312,8 @@ function compareRender() {
 $('compare-run').addEventListener('click', compareRender);
 
 // ---------- 5 · Developer ----------
-$('dev-interface').textContent = BOT_INTERFACE_SOURCE;
+$('dev-interface').textContent = BOT_INTERFACE_SOURCE +
+  '\n\n// Built-in reference bots (all deterministic):\n' + describeBuiltinBotStrategies();
 $('custom-margin').addEventListener('input', (e) => {
   $('custom-margin-label').textContent = e.target.value + '%';
 });

@@ -15,6 +15,8 @@ export const sprintVolumeBot = {
   id: 'sprint',
   name: 'Sprint',
   tagline: 'volume — always cost + 2',
+  strategy: 'Bids cost + 2 to win volume; skips bulky thin orders early so ' +
+    'capacity survives to the endgame. Fast, but leaves margin on the table.',
   colour: '#ffb454',
   decideBid(state) {
     // Volume, but not blind: skip bulky thin orders that burn the fleet.
@@ -28,6 +30,8 @@ export const margeMarginBot = {
   id: 'marge',
   name: 'Marge',
   tagline: 'margin — ~55% of headroom',
+  strategy: 'Asks about 55% of the headroom (ceiling - cost) and passes ' +
+    'when headroom is under 4, keeping capacity for richer orders.',
   colour: '#4dd0c4',
   decideBid(state) {
     const headroom = state.ceiling - state.cost;
@@ -44,6 +48,7 @@ export function makeTaktikBot(id, name, tagline, tuning) {
     id,
     name,
     tagline,
+    strategy: tuning.strategy,
     colour: '#8ab6ff',
     decideBid(state) {
       const headroom = state.ceiling - state.cost;
@@ -61,6 +66,9 @@ export function makeTaktikBot(id, name, tagline, tuning) {
 
 export const taktikAdaptiveBotV1 = makeTaktikBot('taktik-v1', 'Taktik v1', 'adaptive — capacity-aware', {
   baseShare: 0.4, scarceBonus: 0.15, plentyDiscount: 0.15, endgameShare: 0.15, bulkyMinHeadroom: 5,
+  strategy: 'Asks 40% of headroom, more when capacity per remaining order ' +
+    'is scarce, less when it is plentiful; discounts hard in the endgame ' +
+    'so no capacity is stranded.',
 });
 
 // Taktik v2: the tuned successor used on the version-comparison screen.
@@ -68,6 +76,9 @@ export const taktikAdaptiveBotV1 = makeTaktikBot('taktik-v1', 'Taktik v1', 'adap
 // larger share of the headroom and guards bulky orders harder than v1.
 export const taktikAdaptiveBotV2 = makeTaktikBot('taktik-v2', 'Taktik v2', 'adaptive — tuned endgame', {
   baseShare: 0.55, scarceBonus: 0.15, plentyDiscount: 0.05, endgameShare: 0.1, bulkyMinHeadroom: 6,
+  strategy: 'Taktik tuned up: asks 55% of headroom, guards bulky orders ' +
+    'harder, and still spends down in the endgame. The version-compare ' +
+    'screen measures exactly this change against v1.',
 });
 
 // Zufall-fix: seeded pseudo-random profit, sometimes passes. The random
@@ -76,6 +87,9 @@ export const zufallFixSeededRandomBot = {
   id: 'zufall-fix',
   name: 'Zufall-fix',
   tagline: 'seeded random — fixed by seed',
+  strategy: 'Seeded pseudo-random profit (passes about 15% of orders). ' +
+    'The stream derives from the duel seed, so the same seed replays ' +
+    'the identical duel — randomness without losing determinism.',
   colour: '#e58ad9',
   decideBid(state) {
     const headroom = state.ceiling - state.cost;
@@ -93,4 +107,12 @@ export const allBuiltinBots = [...leaderboardBots, taktikAdaptiveBotV2];
 
 export function findBotById(bots, id) {
   return bots.find((b) => b.id === id) || bots[0];
+}
+
+// One readable line per built-in bot for the Developer page: what the
+// strategy is, in the same words the bot cards summarise as a tagline.
+export function describeBuiltinBotStrategies() {
+  return allBuiltinBots
+    .map((bot) => '// ' + bot.name + ' (' + bot.tagline + '): ' + bot.strategy)
+    .join('\n');
 }

@@ -152,27 +152,74 @@ export function runOnePlaying(orders, botInSeatA, botInSeatB, playing, seed) {
   };
 }
 
-// Plain-language why for one round: won, lost, tie-break, or nobody.
+// The inclusive integer window a valid bid had to land in on this order:
+// above cost (3 x size) and at or under the ceiling. The window is empty
+// when the ceiling does not clear cost, so no bid could ever be valid.
+export function validBidWindow(round) {
+  return { lowest: round.cost + 1, highest: round.ceiling, empty: round.ceiling <= round.cost };
+}
+
+// What the loser would have needed to bid to take this order instead.
+// Seat priority is the subtle part: a Seat A loser only had to MATCH the
+// winning bid (Seat A wins ties), while a Seat B loser had to bid strictly
+// under it. Either way the bid still had to stay above cost, so when the
+// winner already bid cost + 1 there was no winning reply at all.
+export function bidLoserNeededToWin(round) {
+  if (!round.winnerSeat) return null;
+  const winBid = round.winnerSeat === 'A' ? round.bidA : round.bidB;
+  const loserSeat = round.winnerSeat === 'A' ? 'B' : 'A';
+  const needed = loserSeat === 'A' ? winBid : winBid - 1;
+  // The loser spent nothing, so its capacity after the round is what it
+  // held before it: under the order size, no bid could have been valid.
+  const loserCapacity = loserSeat === 'A' ? round.capacityAfterA : round.capacityAfterB;
+  const possible = needed > round.cost && needed <= round.ceiling && loserCapacity >= round.size;
+  return { loserSeat, needed, possible, loserCapacity };
+}
+
+// Plain-language why for one round: won, lost, tie-break, or nobody —
+// including the margin, the profit per capacity unit spent, the capacity
+// the winner has left, and the exact bid the loser needed to flip it.
 export function explainRoundOutcome(round, nameOfBot) {
   const a = nameOfBot(round.seatABotId ?? '') || 'Seat A';
   const b = nameOfBot(round.seatBBotId ?? '') || 'Seat B';
-  if (!round.validA && !round.validB)
-    return 'Nobody wins order ' + round.number + ': no valid bid (A ' + round.noteA + '; B ' + round.noteB +
-      '). Cost ' + round.cost + ', ceiling ' + round.ceiling + ' — a bid must sit above cost and at or under the ceiling.';
-  if (round.validA && round.validB && round.bidA === round.bidB)
-    return 'Equal bids ' + round.bidA + ' = ' + round.bidB + ', so fixed seat priority decides: Seat A (' + a +
-      ') wins the tie, spends ' + round.size + ' capacity, earns ' + round.bidA + ' - ' + round.cost + ' = ' + round.profit + '.';
+  const window = validBidWindow(round);
+  if (!round.validA && !round.validB) {
+    const windowText = window.empty
+      ? 'the valid window was empty: ceiling ' + round.ceiling + ' does not clear cost ' + round.cost +
+        ', so no bid above cost could fit under the ceiling'
+      : 'a valid bid had to land in ' + window.lowest + '–' + window.highest +
+        ' (above cost ' + round.cost + ', at or under ceiling ' + round.ceiling + ')';
+    return 'Nobody wins order ' + round.number + ': no valid bid (' + a + ' ' + round.noteA + '; ' +
+      b + ' ' + round.noteB + ') — ' + windowText + '. No capacity is spent.';
+  }
   const winnerName = round.winnerSeat === 'A' ? a : b;
   const loserName = round.winnerSeat === 'A' ? b : a;
   const winBid = round.winnerSeat === 'A' ? round.bidA : round.bidB;
   const loseBid = round.winnerSeat === 'A' ? round.bidB : round.bidA;
   const loseValid = round.winnerSeat === 'A' ? round.validB : round.validA;
   const loseNote = round.winnerSeat === 'A' ? round.noteB : round.noteA;
+  const capacityLeft = round.winnerSeat === 'A' ? round.capacityAfterA : round.capacityAfterB;
+  const perUnit = (round.profit / round.size).toFixed(1);
+  const earned = 'spends ' + round.size + ' capacity (' + capacityLeft + ' left), earns ' +
+    winBid + ' - ' + round.cost + ' = +' + round.profit + ' (' + perUnit + ' per unit)';
+  const flip = bidLoserNeededToWin(round);
+  const flipText = flip.possible
+    ? loserName + ' needed ' + flip.needed + (flip.loserSeat === 'A'
+        ? ' or less to flip it (matching wins the tie from Seat A).'
+        : ' or less to flip it (Seat B must bid strictly under).')
+    : flip.loserCapacity < round.size
+      ? loserName + ' had no winning reply: only ' + flip.loserCapacity +
+        ' capacity left for a size-' + round.size + ' order.'
+      : loserName + ' had no winning reply: ' + winBid + ' is already the lowest valid bid.';
+  if (round.validA && round.validB && round.bidA === round.bidB)
+    return 'Equal bids ' + round.bidA + ' = ' + round.bidB + ', so fixed seat priority decides: Seat A (' +
+      a + ') wins the tie, ' + earned + '. ' + flipText;
   if (!loseValid)
-    return winnerName + ' wins order ' + round.number + ' with the only valid bid ' + winBid + ' (' + loserName +
-      ' ' + loseNote + '), spends ' + round.size + ' capacity, earns ' + winBid + ' - ' + round.cost + ' = ' + round.profit + '.';
-  return winnerName + ' wins order ' + round.number + ': lowest valid bid ' + winBid + ' beats ' + loseBid +
-    ' from ' + loserName + '. Spends ' + round.size + ' capacity, earns ' + winBid + ' - ' + round.cost + ' = ' + round.profit + '.';
+    return winnerName + ' wins order ' + round.number + ' with the only valid bid ' + winBid + ' (' +
+      loserName + ' ' + loseNote + '), ' + earned + '. ' + flipText;
+  const margin = loseBid - winBid;
+  return winnerName + ' wins order ' + round.number + ': lowest valid bid ' + winBid + ' undercuts ' +
+    loserName + "'s " + loseBid + ' by ' + margin + '. ' + winnerName + ' ' + earned + '. ' + flipText;
 }
 
 // Short hash of the whole duel log (FNV-1a over its canonical JSON).

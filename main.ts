@@ -10,13 +10,39 @@
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+// Fail loudly, before copying anything, if the entry beside this file is
+// not the shape the brief asks for: game/index.html at the root of game/
+// and 3 to 4 screenshots, each at most 256 KiB. The dossier caps below
+// refuse the same things, but naming the missing piece here is clearer
+// than a scorer refusal after the copy. This only reads; the bytes
+// written to /output are unchanged, so both grader runs stay identical.
+const gameIndex = join(here, 'game', 'index.html');
+if (!existsSync(gameIndex)) {
+  console.error('main.ts: game/index.html is missing beside main.ts; nothing written.');
+  process.exit(1);
+}
+const screenshotNames = existsSync(join(here, 'screenshots'))
+  ? readdirSync(join(here, 'screenshots')).filter((name) => !name.startsWith('.')).sort()
+  : [];
+if (screenshotNames.length < 3 || screenshotNames.length > 4) {
+  console.error('main.ts: expected 3 to 4 screenshots, found ' + screenshotNames.length + '; nothing written.');
+  process.exit(1);
+}
+for (const name of screenshotNames) {
+  const bytes = statSync(join(here, 'screenshots', name)).size;
+  if (bytes > 262144) {
+    console.error('main.ts: screenshot ' + name + ' is ' + bytes + ' bytes, over the 256 KiB cap; nothing written.');
+    process.exit(1);
+  }
+}
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
@@ -39,7 +65,8 @@ const caps: DossierCaps = {
 
 try {
   writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log('BotArena: game/, screenshots/ and dossier.json written to ' + out);
+  console.log('BotArena: game/, ' + screenshotNames.length +
+    ' screenshots (' + screenshotNames.join(', ') + ') and dossier.json written to ' + out);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   console.error('main.ts: no dossier.json written: buildDossier refuses this entry: ' + err.message);
